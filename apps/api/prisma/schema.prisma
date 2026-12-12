@@ -1,0 +1,90 @@
+generator client {
+  provider               = "prisma-client"
+  output                 = "../src/generated/prisma"
+  moduleFormat           = "esm"
+  importFileExtension    = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// Um negócio que recebe agendamentos (barbearia, salão, estúdio, consultório...).
+model Business {
+  id           String        @id @default(uuid()) @db.Uuid
+  name         String        @db.VarChar(120)
+  /// Identificador público usado na URL de agendamento: agendai.app/{slug}
+  slug         String        @unique @db.VarChar(60)
+  timezone     String        @default("America/Sao_Paulo") @db.VarChar(64)
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  owner        User?
+  services     Service[]
+  workingHours WorkingHour[]
+  appointments Appointment[]
+
+  @@map("businesses")
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String   @db.VarChar(120)
+  email        String   @unique @db.VarChar(160)
+  passwordHash String   @map("password_hash") @db.VarChar(100)
+  businessId   String   @unique @map("business_id") @db.Uuid
+  business     Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("users")
+}
+
+model Service {
+  id              String        @id @default(uuid()) @db.Uuid
+  businessId      String        @map("business_id") @db.Uuid
+  business        Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name            String        @db.VarChar(80)
+  durationMinutes Int           @map("duration_minutes")
+  priceInCents    Int           @map("price_in_cents")
+  active          Boolean       @default(true)
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  appointments    Appointment[]
+
+  @@index([businessId])
+  @@map("services")
+}
+
+/// Intervalo de atendimento em um dia da semana. Vários intervalos por dia permitem pausas (ex.: almoço).
+model WorkingHour {
+  id          String   @id @default(uuid()) @db.Uuid
+  businessId  String   @map("business_id") @db.Uuid
+  business    Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  /// 0 = domingo ... 6 = sábado
+  weekday     Int
+  /// Minutos desde 00:00 no fuso do negócio (ex.: 540 = 09:00)
+  startMinute Int      @map("start_minute")
+  endMinute   Int      @map("end_minute")
+
+  @@index([businessId, weekday])
+  @@map("working_hours")
+}
+
+enum AppointmentStatus {
+  CONFIRMED
+  CANCELLED
+}
+
+model Appointment {
+  id            String            @id @default(uuid()) @db.Uuid
+  businessId    String            @map("business_id") @db.Uuid
+  business      Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  serviceId     String            @map("service_id") @db.Uuid
+  service       Service           @relation(fields: [serviceId], references: [id])
+  customerName  String            @map("customer_name") @db.VarChar(120)
+  customerPhone String            @map("customer_phone") @db.VarChar(20)
+  startsAt      DateTime          @map("starts_at") @db.Timestamptz(3)
+  endsAt        DateTime          @map("ends_at") @db.Timestamptz(3)
+  status        AppointmentStatus @default(CONFIRMED)
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([businessId, startsAt])
+  @@map("appointments")
+}
